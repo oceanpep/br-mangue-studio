@@ -168,6 +168,13 @@ def _run_batch(project_path: Path, output_dir: Path | None = None) -> int:
     gif = _generate_animation(figures, output_dir)
     animations = _generate_component_animations(output_dir, figures)
     spreadsheet = _write_simulation_spreadsheet(inputs, output_dir, trajectory)
+    from brmangue_studio.spreadsheet_exports import export_results_workbook
+
+    try:
+        spreadsheet = export_results_workbook(output_dir, config.get("language", "en"))
+    except Exception as exc:
+        if sys.stderr is not None:
+            print(f"Excel export failed. CSV tables are available: {exc}", file=sys.stderr)
     if sys.stdout is not None:
         print(json.dumps({
             "output_dir": str(output_dir),

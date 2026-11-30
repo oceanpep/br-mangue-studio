@@ -25,7 +25,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import rasterio
-from PIL import Image, ImageTk
+from PIL import Image, ImageDraw, ImageTk
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.colors import BoundaryNorm, ListedColormap
@@ -61,6 +61,7 @@ from brmangue_lua.raster_inputs import (
     normalize_custom_model_classes,
 )
 from brmangue_lua.raster_runner import run_raster_simulation
+from brmangue_studio.spreadsheet_exports import export_results_workbook
 from brmangue_studio.localization import (
     LANGUAGES,
     LANGUAGE_CODES,
@@ -71,7 +72,7 @@ from brmangue_studio.localization import (
     translate_runtime,
 )
 from brmangue_studio.desktop_integration import LINUX_WINDOW_CLASS, create_linux_shortcuts
-from brmangue_studio.figure_exports import read_state_preview, save_state_map, state_display_name
+from brmangue_studio.figure_exports import decorate_map, preview_geometry, read_state_preview, save_state_map, state_display_name
 
 try:
     from brmangue_lua.dissmodel_adapter import DISSMODEL_AVAILABLE
@@ -106,14 +107,6 @@ CUSTOM_BEHAVIOR_LABELS = {
     "anthropized": "Anthropized area",
     "blocked": "Blocked area",
     "water": "Water body",
-}
-CHART_BEHAVIOR_COLORS = {
-    "mangrove": STANDARD_CLASS_STYLES["mangrove"][1],
-    "migrated_mangrove": "#7b3294",
-    "flooded_mangrove": "#e34a33",
-    "migration_candidate": STANDARD_CLASS_STYLES["migration_candidate"][1],
-    "water": STANDARD_CLASS_STYLES["water"][1],
-    "anthropized": STANDARD_CLASS_STYLES["anthropized"][1],
 }
 DEFAULT_CUSTOM_COLORS = (
     "#8c6bb1", "#d95f0e", "#1b9e77", "#e7298a", "#7570b3", "#66a61e",
@@ -160,7 +153,7 @@ def _model_legend_handles(
         for name, color in STANDARD_DISPLAY_STYLES.values()
     ]
 
-APP_VERSION = "1.4.11"
+APP_VERSION = "1.4.12"
 APP_COPYRIGHT = "Copyright © 2026 BR-MANGUE Project"
 MODEL_DOCUMENTATION_URL = "https://github.com/oceanpep/br-mangue-studio/blob/main/docs/BRMANGUE_STUDIO.md"
 SPLASH_DURATION_MS = 4000
@@ -180,6 +173,11 @@ UI_COLORS = {
 
 def _ui_font_family(widget: tk.Misc) -> str:
     """Use the operating system's normal interface font family."""
+    if sys.platform.startswith("linux"):
+        installed = {name.casefold() for name in tkfont.families(widget)}
+        for family in ("Liberation Sans", "DejaVu Sans", "Noto Sans"):
+            if family.casefold() in installed:
+                return family
     return str(tkfont.nametofont("TkDefaultFont", root=widget).actual("family"))
 
 # This is the user-provided local definition for the Albers projection used as
@@ -505,7 +503,7 @@ def _show_splash(app: tk.Tk) -> tk.Toplevel:
     progress.start(9)
     tk.Label(
         content,
-        text=translate("Loading workspace…", language_code),
+        text=translate("Loading workspace", language_code),
         font=(font_family, 8),
         foreground="#7a8792",
         bg="#ffffff",
@@ -529,6 +527,7 @@ def _show_splash(app: tk.Tk) -> tk.Toplevel:
         # Wait until the main window is mapped and raised before opening the
         # citation dialog; otherwise it can remain behind the application.
         app.after(300, app._show_startup_citation_notice)
+        app.after(750, app._check_for_update)
 
     splash.bind("<Escape>", lambda _event: finish())
     splash.after(SPLASH_DURATION_MS, finish)
@@ -822,24 +821,37 @@ def _save_annual_figure_file(
     present_codes = ({int(code) for code in (state_catalog or {}).get("states", {})
                       if float(current.iloc[-1].get(f"class_{code}", 0)) > 0}
                      if not current.empty else None)
+    elev_image = _display_elevation_for_inputs(inputs)
+    grid_meta = inputs.metadata.get("grid", {})
+    padding = 10 if inputs.grid is not None else 0
+    height, width = inputs.raster_shape
+    bounds = (
+        max(0, int(grid_meta.get("valid_row_min", 0)) - padding),
+        min(height, int(grid_meta.get("valid_row_max", height - 1)) + padding + 1),
+        max(0, int(grid_meta.get("valid_col_min", 0)) - padding),
+        min(width, int(grid_meta.get("valid_col_max", width - 1)) + padding + 1),
+    )
+    elev_geometry = preview_geometry(inputs.profile, bounds)
+    if state_geometry is None:
+        state_geometry = elev_geometry if padding else preview_geometry(inputs.profile, (
+            max(0, bounds[0]-10), min(height, bounds[1]+10),
+            max(0, bounds[2]-10), min(width, bounds[3]+10),
+        ))
     save_state_map(image, state_catalog or {}, year, paths["state"], language=language_code,
                    present_codes=present_codes, geometry=state_geometry)
 
-    elev_image = _display_elevation_for_inputs(inputs)
     finite = elev_image[np.isfinite(elev_image)]
     elev_fig = Figure(figsize=(7.2, 5.6), dpi=120)
     elev_ax = elev_fig.add_subplot(111)
+    elevation_limits = {}
     if finite.size:
         vmin, vmax = float(np.nanmin(finite)), float(np.nanmax(finite))
-        if np.isclose(vmin, vmax):
-            vmax = vmin + 1e-9
-        elev_im = elev_ax.imshow(elev_image, cmap="terrain", interpolation="nearest", vmin=vmin, vmax=vmax)
+        elevation_limits = {"vmin": vmin, "vmax": vmax if not np.isclose(vmin, vmax) else vmin + 1e-9}
+    elev_im = elev_ax.imshow(elev_image, cmap="terrain", interpolation="nearest",
+                             extent=elev_geometry.get("extent"), **elevation_limits)
+    if finite.size:
         elev_fig.colorbar(elev_im, ax=elev_ax, fraction=0.046, pad=0.04, label=translate("Relative elevation", language_code))
-    else:
-        elev_ax.imshow(elev_image, cmap="terrain", interpolation="nearest")
-    elev_ax.set_title("")
-    elev_ax.set_xlabel(translate("Raster columns", language_code))
-    elev_ax.set_ylabel(translate("Raster rows", language_code))
+    decorate_map(elev_ax, elev_geometry, language_code)
     elev_fig.subplots_adjust(left=0.09, right=0.90, top=0.91, bottom=0.14)
     FigureCanvasAgg(elev_fig).print_figure(paths["elevation"], dpi=150, bbox_inches="tight")
 
@@ -851,7 +863,10 @@ def _save_annual_figure_file(
         for column, label, color in [
             ("mangrove", translate("Mangrove cells", language_code), "#006d2c"),
             ("migrated_mangrove", translate("Migrated mangrove", language_code), "#7b3294"),
-            ("flooded_mangrove", translate("Flooded mangrove", language_code), "#e34a33"),
+            ("flooded_original_mangrove", translate("Flooded original mangrove", language_code), "#e34a33")
+            if "flooded_original_mangrove" in visible
+            else ("flooded_mangrove", translate("Flooded mangrove", language_code), "#e34a33"),
+            ("flooded_migrated_mangrove", translate("Flooded migrated mangrove", language_code), "#b56a00"),
         ]:
             if column in visible:
                 trajectory_ax.plot(visible["calendar_year"], visible[column], label=label, color=color, linewidth=2)
@@ -1042,7 +1057,7 @@ class BRMangueStudio(tk.Tk):
         self.running = False
         self.last_state: np.ndarray | None = None
         self.trajectory_records: list[dict[str, Any]] = []
-        self.initial_class_counts: dict[str, int] = {}
+
         self.run_dir: Path | None = None
         self.annual_figure_paths: list[Path] = []
         self.animation_frames: list[ImageTk.PhotoImage] = []
@@ -1237,9 +1252,40 @@ class BRMangueStudio(tk.Tk):
             "When using BR-MANGUE Studio, please acknowledge the software and cite its authors.\n\n"
             "Recommended citation:\n"
             "Sousa, F. M., Bezerra, D. da S., Costa, S. S., & Santos, R. L. (2026).\n"
-            "BR-MANGUE Studio (version 1.4.11) [software]. Zenodo.\n"
+            f"BR-MANGUE Studio (version {APP_VERSION}) [software]. Zenodo.\n"
             "https://doi.org/10.5281/zenodo.23509308",
         )
+
+    def _check_for_update(self) -> None:
+        threading.Thread(target=self._fetch_release_version, daemon=True).start()
+
+    def _fetch_release_version(self) -> None:
+        from urllib.request import Request, urlopen
+
+        request = Request(
+            "https://api.github.com/repos/oceanpep/br-mangue-studio/releases/latest",
+            headers={"Accept": "application/vnd.github+json", "User-Agent": "BR-MANGUE-Studio"},
+        )
+        try:
+            with urlopen(request, timeout=5) as response:
+                release = json.loads(response.read(262144))
+            tag = release.get("tag_name", "")
+            if not isinstance(tag, str) or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+                return
+            version = tag[1:]
+            if tuple(map(int, version.split("."))) > tuple(map(int, APP_VERSION.split("."))):
+                self.message_queue.put(("update", version))
+        except (OSError, ValueError, AttributeError):
+            return
+
+    def _show_update_notice(self, version: str) -> None:
+        language = self.language_code
+        if messagebox.askyesno(
+            translate("Update available", language),
+            translate("BR-MANGUE Studio {version} is available. Open the download page?", language).format(version=version),
+            parent=self,
+        ):
+            webbrowser.open(f"https://github.com/oceanpep/br-mangue-studio/releases/tag/v{version}")
 
     def _show_support_contact(self) -> None:
         """Show the email address for reporting problems and asking questions."""
@@ -1269,7 +1315,7 @@ class BRMangueStudio(tk.Tk):
         except tk.TclError:
             pass
         self.configure(bg=UI_COLORS["window"])
-        style.configure(".", background=UI_COLORS["window"], foreground=UI_COLORS["text"])
+        style.configure(".", background=UI_COLORS["window"], foreground=UI_COLORS["text"], font=(self.ui_font_family, 9))
         style.configure("TFrame", background=UI_COLORS["window"])
         style.configure("TLabel", background=UI_COLORS["window"], foreground=UI_COLORS["text"])
         style.configure("Title.TLabel", font=(self.ui_font_family, 16, "bold"), foreground=UI_COLORS["blue_dark"])
@@ -1440,16 +1486,6 @@ class BRMangueStudio(tk.Tk):
             self._on_sea_level_mode_changed()
         if hasattr(self, "monitor_text"):
             self._set_monitor(self._monitor_text())
-        if hasattr(self, "class_chart"):
-            self.class_bar_labels = {
-                "mangrove": translate("Mangrove", self.language_code),
-                "migrated_mangrove": translate("Migrated mangrove", self.language_code),
-                "flooded_mangrove": translate("Flooded", self.language_code),
-                "migration_suitable": translate("Suitable for migration", self.language_code),
-                "water": translate("Water", self.language_code),
-                "anthropized": translate("Developed", self.language_code),
-            }
-            self._redraw_class_chart()
         if hasattr(self, "trajectory_records") and self.trajectory_records:
             self._draw_trajectory()
         elif hasattr(self, "inputs") and self.inputs is not None:
@@ -1671,20 +1707,24 @@ class BRMangueStudio(tk.Tk):
         self.bind_all("<Button-5>", scroll_class_tab, add="+")
 
         parent.columnconfigure(0, weight=1)
-        ttk.Label(parent, text="Source class → model class", font=(self.ui_font_family, 10, "bold")).pack(anchor="w")
+        ttk.Label(parent, text="Source class to model class", font=(self.ui_font_family, 10, "bold")).pack(anchor="w")
         ttk.Label(parent, text="Assign each numeric code according to your input legend. No dataset-specific code meanings are assumed; excluded codes become NoData.", wraplength=360, foreground="#5d6b78").pack(anchor="w", pady=(3, 8))
         legend_frame = ttk.LabelFrame(parent, text="Source class names (optional)", padding=6)
         legend_frame.pack(fill="x", pady=(0, 8))
         ttk.Label(
             legend_frame,
-            text="A CSV legend can add readable names to output tables. It does not assign model classes or change simulation rules.",
+            text="An Excel or CSV legend can add readable names to output tables. It does not assign model classes or change simulation rules.",
             wraplength=360,
             foreground="#5d6b78",
         ).pack(anchor="w")
         legend_row = ttk.Frame(legend_frame)
         legend_row.pack(fill="x", pady=(4, 0))
         ttk.Label(legend_row, textvariable=self.source_legend_label_var, wraplength=235).pack(side="left", fill="x", expand=True)
-        ttk.Button(legend_row, text="Select legend CSV…", command=self._choose_source_class_legend).pack(side="right")
+        ttk.Button(legend_row, text="Select legend", command=self._choose_source_class_legend).pack(side="right")
+        legend_actions = ttk.Frame(legend_frame)
+        legend_actions.pack(fill="x", pady=(4, 0))
+        ttk.Button(legend_actions, text="Save legend example", command=self._save_source_legend_example).pack(anchor="w")
+        ttk.Button(legend_actions, text="How to prepare the legend", command=self._show_source_legend_help).pack(anchor="w", pady=(3, 0))
         self._update_source_legend_label()
         mode_frame = ttk.LabelFrame(parent, text="Mapping mode", padding=6)
         mode_frame.pack(fill="x", pady=(0, 8))
@@ -1762,12 +1802,56 @@ class BRMangueStudio(tk.Tk):
         )
         self.source_legend_label_var.set(label)
 
+    def _save_source_legend_example(self) -> None:
+        path = filedialog.asksaveasfilename(
+            parent=self, title=translate("Save legend example", self.language_code),
+            initialfile="class_legend_example.xlsx", defaultextension=".xlsx",
+            filetypes=[("Excel", "*.xlsx")],
+        )
+        if not path:
+            return
+        from openpyxl import Workbook
+        from openpyxl.styles import Font, PatternFill
+
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = "Legend"
+        sheet.append(("class_id", "class_name_pt_br", "class_name_en"))
+        for record in [(1, "Manguezal", "Mangrove"), (2, "Vegetação terrestre", "Terrestrial vegetation"),
+                       (3, "Água", "Water")]:
+            sheet.append(record)
+        for cell in sheet[1]:
+            cell.font = Font(color="FFFFFF", bold=True)
+            cell.fill = PatternFill(fill_type="solid", fgColor="185B53")
+        for column, width in {"A": 14, "B": 28, "C": 28}.items():
+            sheet.column_dimensions[column].width = width
+        sheet.freeze_panes = "B2"
+        try:
+            workbook.save(path)
+        except OSError as exc:
+            messagebox.showerror(translate("Save legend example", self.language_code), str(exc), parent=self)
+        finally:
+            workbook.close()
+
+    def _show_source_legend_help(self) -> None:
+        tr = lambda text: translate(text, self.language_code)
+        messagebox.showinfo(tr("How to prepare the legend"),
+            tr("Save the Excel example and replace the sample rows. Keep the headers in row 1 of the first sheet. Enter one row per raster code: class_id is the integer code in your raster. Enter the class name in class_name_pt_br, class_name_en, or both. Save as .xlsx and select it here. This optional file adds names to output tables. Assign model behavior separately in the class mapping table."), parent=self)
+
     def _choose_source_class_legend(self) -> None:
         path = filedialog.askopenfilename(
             title=translate("Select class-name legend", self.language_code),
-            filetypes=[(translate("CSV files", self.language_code), "*.csv"), (translate("All files", self.language_code), "*.*")],
+            filetypes=[(translate("Legend files", self.language_code), ("*.xlsx", "*.csv")),
+                       ("Excel", "*.xlsx"), ("CSV", "*.csv")],
         )
         if not path:
+            return
+        from brmangue_lua.raster_inputs import load_source_class_legend
+
+        try:
+            load_source_class_legend(path)
+        except Exception as exc:
+            messagebox.showerror(translate("Select class-name legend", self.language_code), str(exc), parent=self)
             return
         self.source_legend_var.set(path)
         self._update_source_legend_label()
@@ -2225,6 +2309,7 @@ class BRMangueStudio(tk.Tk):
             axis = figure.add_subplot(111)
             canvas = FigureCanvasTkAgg(figure, master=panel)
             canvas.get_tk_widget().grid(row=0, column=0, sticky="nsew")
+            self._add_panel_zoom_button(visual_area, row, panel)
             row.add(panel, weight=1)
             self.visual_figures[key] = figure
             self.visual_canvases[key] = canvas
@@ -2295,6 +2380,7 @@ class BRMangueStudio(tk.Tk):
             panel.columnconfigure(0, weight=1)
             label = ttk.Label(panel, text="Run a simulation to generate the annual preview.", anchor="center", justify="center")
             label.grid(row=0, column=0, sticky="nsew")
+            self._add_panel_zoom_button(animation_area, row, panel, animation_key=key)
             row.add(panel, weight=1)
             self.animation_labels[key] = label
         self.animation_info_var = tk.StringVar(value="No annual figures generated yet.")
@@ -2381,6 +2467,9 @@ class BRMangueStudio(tk.Tk):
 
     def _reset_visual_layout(self) -> None:
         """Restore an even 2x2 distribution after the user drags a divider."""
+        restore = self._expanded_panels.get(self.visual_area)
+        if restore is not None:
+            restore()
         def reset() -> None:
             height = max(self.visual_area.winfo_height(), 2)
             width = max(self.visual_top_row.winfo_width(), 2)
@@ -2522,30 +2611,6 @@ class BRMangueStudio(tk.Tk):
         self.monitor_text = tk.Text(parent, width=34, height=16, state="disabled", wrap="word", background=UI_COLORS["surface"], foreground=UI_COLORS["text"], relief="solid", borderwidth=1, highlightthickness=0)
         self.monitor_text.grid(row=1, column=0, sticky="nsew")
         parent.rowconfigure(1, weight=1)
-        ttk.Label(parent, text="Net change by class", font=(self.ui_font_family, 11, "bold"), anchor="center").grid(row=2, column=0, sticky="ew", pady=(12, 5))
-        ttk.Label(parent, text="Loss ↓     0     ↑ Gain", anchor="center", foreground=UI_COLORS["muted"]).grid(row=3, column=0, sticky="ew", pady=(0, 2))
-        self.class_chart = tk.Canvas(parent, height=300, background=UI_COLORS["surface"], highlightbackground=UI_COLORS["border"], highlightthickness=1, bd=0)
-        self.class_chart.grid(row=4, column=0, sticky="ew")
-        self.class_chart.bind("<Configure>", lambda _event: self._redraw_class_chart())
-        self.class_bar_colors = {
-            "mangrove": CHART_BEHAVIOR_COLORS["mangrove"],
-            "migrated_mangrove": CHART_BEHAVIOR_COLORS["migrated_mangrove"],
-            "flooded_mangrove": CHART_BEHAVIOR_COLORS["flooded_mangrove"],
-            "migration_suitable": CHART_BEHAVIOR_COLORS["migration_candidate"],
-            "water": CHART_BEHAVIOR_COLORS["water"],
-            "anthropized": CHART_BEHAVIOR_COLORS["anthropized"],
-        }
-        self.class_bar_labels = {
-            "mangrove": translate("Mangrove", self.language_code),
-            "migrated_mangrove": translate("Migrated mangrove", self.language_code),
-            "flooded_mangrove": translate("Flooded", self.language_code),
-            "migration_suitable": translate("Suitable for migration", self.language_code),
-            "water": translate("Water", self.language_code),
-            "anthropized": translate("Developed", self.language_code),
-        }
-        self.class_change_values: dict[str, int] = {key: 0 for key in self.class_bar_colors}
-        self.class_current_values: dict[str, int] = {key: 0 for key in self.class_bar_colors}
-        ttk.Label(parent, text="Each bar shows the net change from the initial state. Gains rise above zero and losses fall below zero.", wraplength=260, foreground=UI_COLORS["muted"]).grid(row=5, column=0, sticky="w", pady=(8, 0))
 
     def _draw_placeholder(self) -> None:
         for ax in self.visual_axes.values():
@@ -2824,13 +2889,13 @@ class BRMangueStudio(tk.Tk):
             if expected and not _crs_equivalent(expected, source_crs):
                 raise ValueError(f"Expected CRS {expected} does not match input CRS {source_crs}; reproject inputs before loading.")
             self.inputs = inputs
-            self.initial_class_counts = dict(inputs.grid.class_counts())
+
             self.source_crs_var.set(source_crs)
             self.expected_crs_var.set(source_crs)
             self.datum_var.set("See CRS WKT / source metadata")
             self.project_status_var.set(f"Loaded {inputs.n_cells:,} cells")
             self.run_status_var.set("Inputs validated")
-            self._update_class_bars(self.initial_class_counts)
+
             self._draw_input_maps()
         except Exception as exc:
             self.inputs = None
@@ -3076,6 +3141,10 @@ class BRMangueStudio(tk.Tk):
             animation_path = _generate_animation(annual_paths, self.run_dir)
             animation_paths = _generate_component_animations(self.run_dir, annual_paths)
             spreadsheet_path = _write_simulation_spreadsheet(self.inputs, self.run_dir, trajectory)
+            try:
+                spreadsheet_path = export_results_workbook(self.run_dir, language_code)
+            except Exception as exc:
+                self.message_queue.put(("postprocess", f"Excel export failed. CSV tables are available: {exc}"))
             self.message_queue.put(
                 (
                     "done",
@@ -3102,7 +3171,9 @@ class BRMangueStudio(tk.Tk):
         except queue.Empty:
             pass
         else:
-            if kind == "step":
+            if kind == "update":
+                self._show_update_notice(payload)
+            elif kind == "step":
                 self._handle_step(payload)
             elif kind == "postprocess":
                 self.run_status_var.set(str(payload))
@@ -3176,7 +3247,7 @@ class BRMangueStudio(tk.Tk):
         self.cells_var.set(f"Cells processed: {int(event['processed_cells']):,}")
         elapsed = max((time.perf_counter() - getattr(self, "run_started", time.perf_counter())), 1e-6)
         self.speed_var.set(f"Speed: {int(event['processed_cells'] / elapsed):,} cells/s")
-        self._update_class_bars(summary)
+
         self._set_monitor(self._format_monitor(summary))
         total = max(int(self._parameters().final_time), 1)
         if completed % self.render_stride == 0 or completed >= total:
@@ -3194,7 +3265,10 @@ class BRMangueStudio(tk.Tk):
         for column, label, color in [
             ("mangrove", translate("Mangrove", self.language_code), "#006d2c"),
             ("migrated_mangrove", translate("Migrated mangrove", self.language_code), "#7b3294"),
-            ("flooded_mangrove", translate("Flooded mangrove", self.language_code), "#e34a33"),
+            ("flooded_original_mangrove", translate("Flooded original mangrove", self.language_code), "#e34a33")
+            if "flooded_original_mangrove" in frame
+            else ("flooded_mangrove", translate("Flooded mangrove", self.language_code), "#e34a33"),
+            ("flooded_migrated_mangrove", translate("Flooded migrated mangrove", self.language_code), "#b56a00"),
         ]:
             if column in frame:
                 self.ax_trajectory.plot(frame["calendar_year"], frame[column], label=label, color=color, linewidth=2)
@@ -3210,7 +3284,10 @@ class BRMangueStudio(tk.Tk):
         for column, label, color in [
             ("mangrove", translate("Mangrove cells", self.language_code), "#006d2c"),
             ("migrated_mangrove", translate("Migrated mangrove", self.language_code), "#7b3294"),
-            ("flooded_mangrove", translate("Flooded mangrove", self.language_code), "#e34a33"),
+            ("flooded_original_mangrove", translate("Flooded original mangrove", self.language_code), "#e34a33")
+            if "flooded_original_mangrove" in frame
+            else ("flooded_mangrove", translate("Flooded mangrove", self.language_code), "#e34a33"),
+            ("flooded_migrated_mangrove", translate("Flooded migrated mangrove", self.language_code), "#b56a00"),
         ]:
             if column in frame:
                 self.traj_area_ax.plot(frame["calendar_year"], frame[column], label=label, color=color, linewidth=2)
@@ -3305,19 +3382,98 @@ class BRMangueStudio(tk.Tk):
         except Exception as exc:
             self.animation_info_var.set(f"Unable to display annual figures: {exc}")
 
-    def _show_animation_frame(self) -> None:
+    def _add_panel_zoom_button(
+        self, area: ttk.PanedWindow, row: ttk.PanedWindow, panel: ttk.LabelFrame,
+        *, animation_key: str | None = None,
+    ) -> None:
+        if not hasattr(self, "_expanded_panels"):
+            self._expanded_panels = {}
+            self.bind("<Escape>", self._restore_expanded_panels, add="+")
+            ttk.Style(self).configure("PanelZoom.TButton", padding=2)
+            self._zoom_icons = []
+            for expanded in (False, True):
+                icon = Image.new("RGBA", (15, 15))
+                draw = ImageDraw.Draw(icon)
+                draw.rectangle((2, 2, 12, 12), outline=UI_COLORS["blue_dark"])
+                if expanded:
+                    draw.rectangle((5, 5, 9, 9), outline=UI_COLORS["blue_dark"])
+                self._zoom_icons.append(ImageTk.PhotoImage(icon, master=self))
+        button = ttk.Button(panel, image=self._zoom_icons[0], style="PanelZoom.TButton",
+                            command=lambda: self._toggle_panel_zoom(area, row, panel, button, animation_key))
+        button.place(relx=1, x=-5, y=4, anchor="ne")
+        button.lift()
+
+    def _toggle_panel_zoom(self, area, row, panel, button, animation_key):
+        if area in self._expanded_panels:
+            self._expanded_panels[area]()
+            return
+
+        def snapshot(paned):
+            panes = tuple((name, paned.pane(name, "weight")) for name in paned.panes())
+            sashes = tuple(paned.sashpos(i) for i in range(len(panes) - 1))
+            return panes, sashes
+
+        area_panes, area_sashes = snapshot(area)
+        row_panes, row_sashes = snapshot(row)
+        for name, _ in row_panes:
+            if name != str(panel):
+                row.forget(name)
+        for name, _ in area_panes:
+            if name != str(row):
+                area.forget(name)
+        button.configure(image=self._zoom_icons[1])
+
+        def restore():
+            self._expanded_panels.pop(area, None)
+            for paned, panes in ((row, row_panes), (area, area_panes)):
+                for name in paned.panes():
+                    paned.forget(name)
+                for name, weight in panes:
+                    paned.add(name, weight=weight)
+            button.configure(image=self._zoom_icons[0])
+            if animation_key is not None:
+                self._expanded_animation = None
+                self._show_animation_frame(getattr(self, "_displayed_animation_index", 0))
+            self.update_idletasks()
+            for paned, sashes in ((area, area_sashes), (row, row_sashes)):
+                for index, position in enumerate(sashes):
+                    paned.sashpos(index, position)
+
+        self._expanded_panels[area] = restore
+        if animation_key is not None:
+            self._expanded_animation = (animation_key, area)
+            current = getattr(self, "_displayed_animation_index", 0)
+            self.after_idle(lambda: self._show_animation_frame(current))
+
+    def _restore_expanded_panels(self, _event=None):
+        for restore in tuple(self._expanded_panels.values()):
+            restore()
+
+    def _show_animation_frame(self, index_override: int | None = None) -> None:
         if not self.animation_component_images:
             return
         frame_count = max(len(images) for images in self.animation_component_images.values())
         if frame_count < 1:
             return
         self.animation_frame_index %= frame_count
+        display_index = self.animation_frame_index if index_override is None else index_override % frame_count
+        self._displayed_animation_index = display_index
         year = None
         for component, label in self.animation_labels.items():
             images = self.animation_component_images.get(component, [])
             if images:
-                index = min(self.animation_frame_index, len(images) - 1)
+                index = min(display_index, len(images) - 1)
                 frame = images[index]
+                expanded = getattr(self, "_expanded_animation", None)
+                if expanded and expanded[0] == component:
+                    area = expanded[1]
+                    path = self.animation_component_paths[component][index]
+                    if path.is_file():
+                        with Image.open(path) as original:
+                            preview = original.convert("RGB")
+                            preview.thumbnail((max(1, area.winfo_width() - 18),
+                                               max(1, area.winfo_height() - 38)), Image.Resampling.LANCZOS)
+                            frame = ImageTk.PhotoImage(preview, master=self)
                 label.configure(image=frame, text="")
                 label.image = frame
                 if year is None:
@@ -3403,8 +3559,9 @@ class BRMangueStudio(tk.Tk):
     def open_simulation_table(self) -> None:
         path = self.simulation_table_path
         if path is None and self.run_dir is not None:
-            candidate = self.run_dir / "simulation_data.csv"
-            path = candidate if candidate.exists() else None
+            workbook = self.run_dir / "simulation_results.xlsx"
+            csv_path = self.run_dir / "simulation_data.csv"
+            path = workbook if workbook.exists() else csv_path if csv_path.exists() else None
         if path is None or not path.exists():
             self._show_message("showinfo", "Simulation table", "Run a simulation first to generate the simulation table.")
             return
@@ -3415,50 +3572,6 @@ class BRMangueStudio(tk.Tk):
             _open_path_with_desktop_application(path)
         except Exception as exc:
             self._show_message("showerror", purpose, f"Unable to open {path}:\n{exc}")
-
-    def _redraw_class_chart(self) -> None:
-        """Draw a compact vertical gain/loss chart with one bar per class."""
-        if not hasattr(self, "class_chart"):
-            return
-        chart = self.class_chart
-        width = max(int(chart.winfo_width()), 280)
-        height = max(int(chart.winfo_height()), 220)
-        chart.delete("all")
-        left, right, top, bottom = 38, 10, 16, 54
-        plot_height = max(height - top - bottom, 80)
-        zero_y = top + plot_height / 2.0
-        max_abs = max(max((abs(value) for value in self.class_change_values.values()), default=0), 1)
-        chart.create_line(left, zero_y, width - right, zero_y, fill="#647986", width=1)
-        chart.create_text(left - 5, top, text=f"+{max_abs:,}", anchor="e", fill=UI_COLORS["muted"], font=(self.ui_font_family, 8))
-        chart.create_text(left - 5, zero_y, text="0", anchor="e", fill=UI_COLORS["muted"], font=(self.ui_font_family, 8))
-        chart.create_text(left - 5, top + plot_height, text=f"−{max_abs:,}", anchor="e", fill=UI_COLORS["muted"], font=(self.ui_font_family, 8))
-        keys = list(self.class_bar_colors)
-        slot = (width - left - right) / max(len(keys), 1)
-        bar_width = min(34.0, slot * 0.58)
-        for index, key in enumerate(keys):
-            center_x = left + slot * (index + 0.5)
-            delta = int(self.class_change_values.get(key, 0))
-            extent = (abs(delta) / max_abs) * (plot_height / 2.0 - 4.0)
-            if delta > 0:
-                y0, y1 = zero_y - extent, zero_y
-            elif delta < 0:
-                y0, y1 = zero_y, zero_y + extent
-            else:
-                y0 = y1 = zero_y
-            if delta:
-                chart.create_rectangle(center_x - bar_width / 2, y0, center_x + bar_width / 2, y1, outline="", fill=self.class_bar_colors[key])
-                value_label = f"+{delta:,}" if delta > 0 else f"−{abs(delta):,}"
-                chart.create_text(center_x, y0 - 4 if delta > 0 else y1 + 4, text=value_label, anchor="s" if delta > 0 else "n", fill=UI_COLORS["text"], font=(self.ui_font_family, 8))
-            chart.create_text(center_x, height - bottom + 10, text=self.class_bar_labels[key], anchor="n", fill=UI_COLORS["text"], font=(self.ui_font_family, 8))
-
-    def _update_class_bars(self, summary: dict[str, Any]) -> None:
-        keys = tuple(self.class_bar_colors)
-        current_values = {key: int(summary.get(key, 0)) for key in keys}
-        baseline = self.initial_class_counts or {key: 0 for key in keys}
-        deltas = {key: current_values[key] - int(baseline.get(key, 0)) for key in keys}
-        self.class_current_values = current_values
-        self.class_change_values = deltas
-        self._redraw_class_chart()
 
     def _format_monitor(self, summary: dict[str, Any]) -> str:
         elapsed = time.perf_counter() - getattr(self, "run_started", time.perf_counter())
@@ -3547,7 +3660,7 @@ class BRMangueStudio(tk.Tk):
         self._on_sea_level_mode_changed()
         self.custom_class_behavior_var.set(self._display_custom_behavior("fixed"))
         self.class_counts.clear()
-        self.initial_class_counts = {}
+
         self.class_vars.clear()
         self._class_combos.clear()
         self._rebuild_class_rows()
@@ -3559,7 +3672,7 @@ class BRMangueStudio(tk.Tk):
         self.expected_crs_var.set("")
         self.target_crs_var.set(DEFAULT_TARGET_CRS_LABEL)
         self.target_resolution_var.set("")
-        self._update_class_bars({})
+
         self.project_status_var.set(f"New project: {Path(folder)}")
         self.run_status_var.set("New project")
         self._draw_placeholder()

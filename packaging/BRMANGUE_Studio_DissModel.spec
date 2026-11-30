@@ -45,7 +45,7 @@ a = Analysis(
         "qtpy", "IPython", "jupyter", "jupyterlab", "notebook", "dask",
         "distributed", "bokeh", "plotly", "scipy", "statsmodels", "skimage",
         "sklearn", "xarray", "h5py", "astropy", "intake", "altair", "panel",
-        "pyviz_comms", "zmq", "tables", "sqlalchemy", "botocore", "openpyxl",
+        "pyviz_comms", "zmq", "tables", "sqlalchemy", "botocore",
         "lxml", "pyarrow", "cloudpickle", "numba", "llvmlite", "cryptography",
         "bcrypt",
     ],

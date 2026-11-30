@@ -64,7 +64,7 @@ a = Analysis(
         "dask", "distributed", "bokeh", "plotly", "scipy", "statsmodels",
         "skimage", "sklearn", "xarray", "h5py", "astropy", "intake",
         "altair", "panel", "pyviz_comms", "zmq", "tables", "sqlalchemy",
-        "botocore", "openpyxl", "lxml", "pyarrow", "cloudpickle", "numba",
+        "botocore", "lxml", "pyarrow", "cloudpickle", "numba",
         "llvmlite", "cryptography", "bcrypt",
     ],
     noarchive=False,

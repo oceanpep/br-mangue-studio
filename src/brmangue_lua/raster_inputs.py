@@ -251,7 +251,7 @@ def normalize_custom_model_classes(
 def load_source_class_legend(
     path: str | Path | None = None,
 ) -> tuple[dict[int, dict[str, str]], str]:
-    """Read optional source-code labels from a user-provided CSV legend.
+    """Read optional source-code labels from a user-provided Excel or CSV legend.
 
     Without a legend file, numeric source codes remain available for reports.
     The legend supplies names only; it does not assign model behavior.
@@ -261,58 +261,76 @@ def load_source_class_legend(
     legend_path = Path(path).expanduser().resolve()
     if not legend_path.is_file():
         raise FileNotFoundError(legend_path)
-    with legend_path.open("r", encoding="utf-8-sig", newline="") as stream:
-        sample = stream.read(4096)
-        stream.seek(0)
+    if legend_path.suffix.lower() == ".xlsx":
+        from openpyxl import load_workbook
+
+        workbook = load_workbook(legend_path, read_only=True, data_only=True)
         try:
-            dialect = csv.Sniffer().sniff(sample, delimiters=",;\t")
-        except csv.Error:
-            dialect = csv.excel
-        reader = csv.DictReader(stream, dialect=dialect)
-        if not reader.fieldnames:
-            raise ValueError("The source class legend CSV has no header row.")
-        columns = {
-            re.sub(r"[^a-z0-9]+", "_", name.strip().lower()).strip("_"): name
-            for name in reader.fieldnames
-        }
-        code_column = next(
-            (columns[key] for key in ("class_id", "class_code", "code", "id") if key in columns),
-            None,
-        )
-        pt_column = next(
-            (columns[key] for key in ("class_name_pt_br", "name_pt_br", "nome_pt_br", "class_name_pt", "name_pt") if key in columns),
-            None,
-        )
-        en_column = next(
-            (columns[key] for key in ("class_name_en", "name_en", "class_name_english", "name_english") if key in columns),
-            None,
-        )
-        generic_name_column = next(
-            (columns[key] for key in ("class_name", "name", "class", "nome") if key in columns),
-            None,
-        )
-        if code_column is None or not (pt_column or en_column or generic_name_column):
-            raise ValueError(
-                "The source legend needs a class_id/code column and a class-name column."
-            )
-        legend: dict[int, dict[str, str]] = {}
-        for row in reader:
-            raw_code = (row.get(code_column) or "").strip()
-            if not raw_code:
-                continue
+            records = workbook.worksheets[0].values
+            headers = [str(value).strip() if value is not None else "" for value in next(records, ())]
+            reader = [
+                dict(zip(headers, (str(value) if value is not None else "" for value in record)))
+                for record in records
+            ]
+        finally:
+            workbook.close()
+    else:
+        with legend_path.open("r", encoding="utf-8-sig", newline="") as stream:
+            sample = stream.read(4096)
+            stream.seek(0)
             try:
-                code = int(raw_code)
-            except ValueError as exc:
-                raise ValueError(f"Invalid source class code in legend: {raw_code!r}.") from exc
-            pt_name = (row.get(pt_column) or "").strip() if pt_column else ""
-            en_name = (row.get(en_column) or "").strip() if en_column else ""
-            generic_name = (row.get(generic_name_column) or "").strip() if generic_name_column else ""
-            legend[code] = {
-                "pt-BR": pt_name or generic_name or en_name,
-                "en": en_name or generic_name or pt_name,
-            }
+                dialect = csv.Sniffer().sniff(sample, delimiters=",;\t")
+            except csv.Error:
+                delimiter = ";" if ";" in sample.split("\n", 1)[0] else ","
+                csv_reader = csv.DictReader(stream, delimiter=delimiter)
+            else:
+                csv_reader = csv.DictReader(stream, dialect=dialect)
+            headers = csv_reader.fieldnames or []
+            reader = list(csv_reader)
+    if not headers:
+        raise ValueError("The source class legend has no header row.")
+    columns = {
+        re.sub(r"[^a-z0-9]+", "_", name.strip().lower()).strip("_"): name
+        for name in headers if name
+    }
+    code_column = next(
+        (columns[key] for key in ("class_id", "class_code", "code", "id") if key in columns),
+        None,
+    )
+    pt_column = next(
+        (columns[key] for key in ("class_name_pt_br", "name_pt_br", "nome_pt_br", "class_name_pt", "name_pt") if key in columns),
+        None,
+    )
+    en_column = next(
+        (columns[key] for key in ("class_name_en", "name_en", "class_name_english", "name_english") if key in columns),
+        None,
+    )
+    generic_name_column = next(
+        (columns[key] for key in ("class_name", "name", "class", "nome") if key in columns),
+        None,
+    )
+    if code_column is None or not (pt_column or en_column or generic_name_column):
+        raise ValueError(
+            "The source legend needs a class_id/code column and a class-name column."
+        )
+    legend: dict[int, dict[str, str]] = {}
+    for row in reader:
+        raw_code = (row.get(code_column) or "").strip()
+        if not raw_code:
+            continue
+        try:
+            code = int(raw_code)
+        except ValueError as exc:
+            raise ValueError(f"Invalid source class code in legend: {raw_code!r}.") from exc
+        pt_name = (row.get(pt_column) or "").strip() if pt_column else ""
+        en_name = (row.get(en_column) or "").strip() if en_column else ""
+        generic_name = (row.get(generic_name_column) or "").strip() if generic_name_column else ""
+        legend[code] = {
+            "pt-BR": pt_name or generic_name or en_name,
+            "en": en_name or generic_name or pt_name,
+        }
     if not legend:
-        raise ValueError("The source class legend CSV contains no class records.")
+        raise ValueError("The source class legend contains no class records.")
     source = str(legend_path)
     return legend, source
 

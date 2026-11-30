@@ -2,6 +2,15 @@
 
 All notable changes to BR-MANGUE Studio are recorded here.
 
+## 1.4.12 — 2026-11-30
+
+- Add an Excel source-class legend template, guidance and XLSX import.
+- Export a formatted results workbook alongside raw CSV files.
+- Expand plots inside their tab and improve Linux text rendering.
+- Label geographic maps in decimal degrees with a compass and geodesic scale.
+- Separate original and migrated mangrove inundation in trajectory charts.
+- Check for newer GitHub releases at startup without blocking the interface.
+
 ## [1.4.11] — 2026-11-27
 
 - Under a negative annual sea-level increment, limit flooding propagation to

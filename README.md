@@ -10,7 +10,7 @@ spatial cellular-automaton scenarios of mangrove response to sea-level rise.
 Use aligned land-cover and elevation rasters, set the scenario, and inspect
 annual maps, trajectories, transitions, and reproducibility metadata.
 
-**Current application version: 1.4.11.** Get the Windows or Linux build from
+**Current application version: 1.4.12.** Get the Windows or Linux build from
 the [official download page](https://oceanpep.github.io/br-mangue-studio-site/downloads.html).
 
 Read the [official model documentation in Portuguese](docs/MODEL_DOCUMENTATION_PT.md)
@@ -70,8 +70,8 @@ rasters, project files, and simulation results remain on your computer.
 
 | Platform | Availability | Verified environment |
 | --- | --- | --- |
-| Windows 10/11, 64-bit | Stable 1.4.11 | Windows desktop release |
-| Linux x86_64 | Research preview 1.4.11 | Built and smoke-tested on Ubuntu 22.04 LTS |
+| Windows 10/11, 64-bit | Stable 1.4.12 | Windows desktop release |
+| Linux x86_64 | Research preview 1.4.12 | Built and smoke-tested on Ubuntu 22.04 LTS |
 
 The interface is available in English and Brazilian Portuguese. English is the
 default for a new installation; choose a language in the application header.
@@ -195,7 +195,7 @@ model rules, outputs, or performance measurements.
 
 ## Citation, license, and support
 
-Cite version 1.4.11 using its [version-specific Zenodo DOI](https://doi.org/10.5281/zenodo.24595004).
+Find the version-specific DOI in the [Zenodo software archive](https://doi.org/10.5281/zenodo.23509308).
 The [concept DOI](https://doi.org/10.5281/zenodo.23509308) identifies the
 software across versions. The repository is distributed under the [MIT License](LICENSE). For reproducible
 software issues, use the [issue tracker](https://github.com/oceanpep/br-mangue-studio/issues)

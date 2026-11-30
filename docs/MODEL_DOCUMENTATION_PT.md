@@ -1,6 +1,6 @@
 # BR-MANGUE Studio — documentação técnica do modelo
 
-**Versão documentada:** 1.4.11 · **Idioma:** português brasileiro ·
+**Versão documentada:** 1.4.12 · **Idioma:** português brasileiro ·
 **Escopo:** regras implementadas no motor raster do BR-MANGUE Studio.
 
 [Read this documentation in English](MODEL_DOCUMENTATION_EN.md).
@@ -405,3 +405,8 @@ O [DOI conceitual do BR-MANGUE Studio](https://doi.org/10.5281/zenodo.23509308) 
 - O’Sullivan, D. (2001). Exploring spatial process dynamics using irregular cellular automaton models. *Geographical Analysis*, 33(1), 1–18. [https://doi.org/10.1111/j.1538-4632.2001.tb00433.x](https://doi.org/10.1111/j.1538-4632.2001.tb00433.x).
 - Sousa, F. M., Bezerra, D. da S., Costa, S. S., & Santos, R. L. (2026). *BR-MANGUE Studio* [software]. Zenodo. [https://doi.org/10.5281/zenodo.23509308](https://doi.org/10.5281/zenodo.23509308).
 - Wolfram, S. (1983). Statistical mechanics of cellular automata. *Reviews of Modern Physics*, 55(3), 601–644. [https://doi.org/10.1103/RevModPhys.55.601](https://doi.org/10.1103/RevModPhys.55.601).
+
+
+## Interface e arquivos de saída
+
+Use **Salvar planilha de exemplo** para criar uma legenda editável em Excel e **Como preencher a legenda** para consultar as instruções. Legendas em CSV continuam compatíveis. Cada execução salva um Excel formatado, `simulation_results.xlsx`, junto dos arquivos CSV. O ícone quadrado amplia cada mapa ou gráfico dentro da aba. Mapas salvos de estado e elevação exibem coordenadas geográficas, rosa dos ventos e escala geodésica quando georreferenciados. Na abertura, o software consulta o GitHub e oferece o link de download quando há uma versão mais nova.

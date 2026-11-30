@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from functools import lru_cache
 from pathlib import Path
+import math
 import textwrap
 from typing import Any
 
@@ -13,6 +14,8 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.colors import BoundaryNorm, ListedColormap
 from matplotlib.figure import Figure
 from matplotlib.patches import Patch
+from matplotlib.ticker import FixedLocator, FuncFormatter
+from pyproj import Geod, Transformer
 import rasterio
 from rasterio.enums import Resampling
 from rasterio.windows import Window
@@ -45,12 +48,9 @@ def preview_geometry(profile: dict[str, Any], bounds: tuple[int, int, int, int])
     if transform is not None and crs is not None and transform.b == 0 and transform.d == 0:
         x0, y0 = transform * (c0, r0)
         x1, y1 = transform * (c1, r1)
-        if crs.is_projected:
-            factor = float(crs.linear_units_factor[1]) / 1000
-            return {"extent": (x0 * factor, x1 * factor, y1 * factor, y0 * factor),
-                    "xlabel": "Easting (km)", "ylabel": "Northing (km)"}
-        if crs.is_geographic:
-            return {"extent": (x0, x1, y1, y0), "xlabel": "Longitude", "ylabel": "Latitude"}
+        if crs.is_projected or crs.is_geographic:
+            return {"extent": (x0, x1, y1, y0), "crs": crs.to_wkt(),
+                    "xlabel": "Longitude", "ylabel": "Latitude"}
     return {"extent": (c0 - 0.5, c1 - 0.5, r1 - 0.5, r0 - 0.5),
             "xlabel": "Raster columns", "ylabel": "Raster rows"}
 
@@ -68,6 +68,95 @@ def read_state_preview(path: Path, grid: dict[str, Any], max_side: int = 1400) -
                             out_shape=shape, resampling=Resampling.nearest)
         geometry = preview_geometry(source.profile, (r0, r1, c0, c1))
     return image, geometry
+
+
+@lru_cache(maxsize=16)
+def _map_transformers(crs: str) -> tuple[Transformer, Transformer]:
+    return (Transformer.from_crs(crs, "EPSG:4326", always_xy=True),
+            Transformer.from_crs("EPSG:4326", crs, always_xy=True))
+
+
+def _degree_formatter(values: list[float], language: str) -> FuncFormatter:
+    """Use two decimals, adding precision only to avoid duplicate labels."""
+    decimals = next((n for n in range(2, 9) if len({round(v, n) for v in values}) == len(values)), 8)
+
+    def label(value: float, _position: int) -> str:
+        text = f"{round(value, decimals) + 0:.{decimals}f}"
+        return (text.replace(".", ",") if language == "pt-BR" else text) + "°"
+
+    return FuncFormatter(label)
+
+
+def decorate_map(axis: Any, geometry: dict[str, Any], language: str) -> None:
+    """Label native map edges in degrees and draw a geodesic scale and true north."""
+    axis.set_xlabel(translate(geometry["xlabel"], language))
+    axis.set_ylabel(translate(geometry["ylabel"], language))
+    axis.tick_params(labelsize=9)
+    if not geometry.get("crs"):
+        return
+    forward, inverse = _map_transformers(geometry["crs"])
+    geod = Geod(ellps="WGS84")
+    x0, x1, y0, y1 = geometry["extent"]
+    dx, dy = x1 - x0, y1 - y0
+    xs = np.linspace(x0 + dx * .1, x1 - dx * .1, 4)
+    ys = np.linspace(y0 + dy * .1, y1 - dy * .1, 4)
+    lons, _ = forward.transform(xs, np.full_like(xs, y0))
+    _, lats = forward.transform(np.full_like(ys, x0), ys)
+    if not np.all(np.isfinite([*lons, *lats])):
+        return
+    axis.xaxis.set_major_locator(FixedLocator(xs))
+    axis.yaxis.set_major_locator(FixedLocator(ys))
+    lon_label = _degree_formatter(list(lons), language)
+    lat_label = _degree_formatter(list(lats), language)
+    axis.xaxis.set_major_formatter(FuncFormatter(lambda x, p: lon_label(forward.transform(x, y0)[0], p)))
+    axis.yaxis.set_major_formatter(FuncFormatter(lambda y, p: lat_label(forward.transform(x0, y)[1], p)))
+
+    sx, sy = x0 + dx * .08, y0 + dy * .09
+    lon, lat = forward.transform(sx, sy)
+    limit = sx + dx * .28
+    def distance(x: float) -> float:
+        end_lon, end_lat = forward.transform(x, sy)
+        return geod.inv(lon, lat, end_lon, end_lat)[2]
+
+    maximum = distance(limit)
+    style = {"facecolor": "white", "edgecolor": "none", "alpha": .9, "pad": 1.5}
+    if math.isfinite(maximum) and maximum > 0:
+        magnitude = 10 ** math.floor(math.log10(maximum))
+        length = max(value * magnitude for value in (.5, 1, 2, 5) if value * magnitude <= maximum)
+        lo, hi = 0.0, 1.0
+        for _ in range(28):
+            mid = (lo + hi) / 2
+            if distance(sx + (limit - sx) * mid) < length:
+                lo = mid
+            else:
+                hi = mid
+        end = sx + (limit - sx) * ((lo + hi) / 2)
+        axis.plot([sx, end], [sy, sy], color="#243746", linewidth=2.8,
+                  solid_capstyle="butt", zorder=5)
+        scale = f"{length / 1000:g} km" if length >= 1000 else f"{length:g} m"
+        axis.annotate(scale, ((sx + end) / 2, sy), xytext=(0, 5),
+                      textcoords="offset points", ha="center", fontsize=8, bbox=style, zorder=6)
+
+    cx, cy = x0 + dx * .88, y0 + dy * .83
+    lon, lat = forward.transform(cx, cy)
+    tip_lon, tip_lat, _ = geod.fwd(lon, lat, 0, 100)
+    nx, ny = inverse.transform(tip_lon, tip_lat)
+    axis.apply_aspect()
+    transform = axis.transData
+    center = transform.transform((cx, cy))
+    north = transform.transform((nx, ny)) - center
+    if not np.all(np.isfinite(north)) or np.linalg.norm(north) == 0:
+        return
+    north /= np.linalg.norm(north)
+    east = np.array([north[1], -north[0]])
+    for letter, direction, radius in (
+        ("N", north, 13), ("S", -north, 9),
+        ("L" if language == "pt-BR" else "E", east, 9), ("O" if language == "pt-BR" else "W", -east, 9)
+    ):
+        axis.annotate("", (cx, cy), xytext=tuple(direction * radius), textcoords="offset points",
+                      arrowprops={"arrowstyle": "<|-", "color": "#243746", "lw": 1}, zorder=6)
+        axis.annotate(letter, (cx, cy), xytext=tuple(direction * (radius + 6)), textcoords="offset points",
+                      ha="center", va="center", fontsize=7, bbox=style, zorder=7)
 
 
 @lru_cache(maxsize=128)
@@ -116,10 +205,7 @@ def save_state_map(image: np.ndarray, catalog: dict[str, Any], year: int,
     geometry = geometry or {"xlabel": "Raster columns", "ylabel": "Raster rows"}
     axis.imshow(image, cmap=cmap, norm=norm, interpolation="nearest", extent=geometry.get("extent"))
     axis.set_title(str(year), loc="right", fontsize=12, fontweight="bold", pad=8)
-    axis.set_xlabel(translate(geometry["xlabel"], language))
-    axis.set_ylabel(translate(geometry["ylabel"], language))
-    axis.tick_params(labelsize=9)
-    axis.ticklabel_format(axis="both", style="plain", useOffset=False)
+    decorate_map(axis, geometry, language)
     legend = None
     if entries:
         legend = figure.legend(handles=[Patch(facecolor=color, label=label)

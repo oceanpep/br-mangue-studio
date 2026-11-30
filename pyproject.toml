@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "brmangue-python-lua-parity"
-version = "1.4.11"
+version = "1.4.12"
 description = "BR-MANGUE Studio: a reproducible Python desktop application for coastal mangrove cellular modelling"
 requires-python = ">=3.10"
 dependencies = [
@@ -14,6 +14,7 @@ dependencies = [
     "matplotlib>=3.8",
     "numpy>=1.24",
     "pandas>=2.0",
+    "openpyxl>=3.1",
     "psutil>=5.9",
 ]
 
