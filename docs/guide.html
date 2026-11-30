@@ -2,51 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="A practical guide to preparing data and running a BR-MANGUE Studio simulation.">
-  <title>Guide · BR-MANGUE Studio</title>
-  <link rel="icon" href="assets/BR-MANGUE_BR_icon.png" type="image/png">
-  <link rel="stylesheet" href="styles.css">
+  <title>BR-MANGUE Studio</title>
+  <link rel="canonical" href="https://oceanpep.github.io/br-mangue-studio-site/guide.html">
+  <meta http-equiv="refresh" content="0; url=https://oceanpep.github.io/br-mangue-studio-site/guide.html">
 </head>
-<body>
-  <header class="site-header"><div class="container nav-wrap"><a class="brand" href="index.html"><img src="assets/BR-MANGUE_BR_icon.png" alt="BR-MANGUE icon"><span>MANGUE <em>Studio</em></span></a><nav aria-label="Primary navigation"><a href="index.html#about">About</a><a href="downloads.html">Download</a><a href="guide.html" aria-current="page">Guide</a><a href="articles.html">Articles</a><a href="projects.html">Projects</a></nav></div></header>
-
-  <main>
-    <section class="page-hero"><div class="container page-hero-grid"><div><p class="eyebrow">Practical guide</p><h1>From your data to a clear result, step by step.</h1><p class="page-lead">Prepare your inputs, map the classes, set a scenario, and inspect annual changes without leaving BR-MANGUE Studio.</p></div><div class="page-hero-badge guide-badge"><span>Quick start</span><b>4 steps</b><small>Data · Classes · Scenario · Results</small></div></div></section>
-
-    <section class="section"><div class="container"><div class="step-grid"><article><span>01</span><h2>Create a project</h2><p>Open BR-MANGUE Studio, create a project folder, and choose where the simulation outputs will be saved.</p></article><article><span>02</span><h2>Load aligned rasters</h2><p>Select a categorical land-cover raster and an elevation raster with the same grid, extent, and coordinate reference.</p></article><article><span>03</span><h2>Map the classes</h2><p>Inspect the numeric codes and assign each one to mangrove, natural vegetation, water, anthropized or blocked, or another model role.</p></article><article><span>04</span><h2>Run and inspect</h2><p>Set the years and coastal parameters, choose an engine, run the model, and explore annual maps, animation, trajectories, and CSV tables.</p></article></div></div></section>
-
-    <section id="workflow" class="section tinted"><div class="container guide-section"><div><p class="eyebrow">Workflow</p><h2>Prepare and run each scenario with confidence.</h2><p>Every screen is designed to keep the modelling decisions visible. Save the project before running so that input paths, class mapping, and parameters remain documented.</p></div><div class="guide-points"><div><b>Project data</b><span>Choose land-cover, elevation, optional study-area mask, and optional suitability raster.</span></div><div><b>Class mapping</b><span>Connect source codes to model roles. Excluded codes are treated as NoData.</span></div><div><b>Simulation</b><span>Define initial and final years, tidal influence, sea-level rise, accretion, block size, and engine.</span></div><div><b>Results</b><span>Review annual figures, animation, trajectories, state counts, and transition tables.</span></div></div></div></section>
-
-    <section id="inputs" class="section"><div class="container split"><div><p class="eyebrow">Inputs</p><h2>Give the model a clean grid.</h2><p>Land-cover and elevation rasters must be aligned. The land-cover file is categorical; the elevation file supplies the relative surface used by the transition rules. A soil suitability layer is optional.</p></div><div class="input-list"><div><span>Land cover</span><b>GeoTIFF · numeric classes</b></div><div><span>Elevation</span><b>GeoTIFF · same grid</b></div><div><span>Suitability</span><b>Optional GeoTIFF</b></div><div><span>Coordinate system</span><b>Same CRS or reproject first</b></div></div></div></section>
-
-    <section id="engines" class="section tinted"><div class="container"><p class="eyebrow">Processing engines</p><h2>Choose the scale that fits your study.</h2><div class="engine-grid"><article><span class="engine-mark">Continuous</span><h2>Fastest when it fits</h2><p>Keeps the active grid in RAM and avoids block-to-block disk I/O. Choose it when the raster fits comfortably in memory. The same state arrays are reused at every step, so adding years increases time, not RAM in direct proportion.</p></article><article><span class="engine-mark">Blocks</span><h2>Capacity and recovery</h2><p>Copies the input state to persistent files, releases the materialized grid while the steps run, and processes one chunk at a time. Choose it for very large coastal rasters or long runs where capacity and recovery matter more than raw speed. The grid is reopened after the run when maps and figures need it.</p></article></div></div></section>
-
-    <section id="audit" class="section"><div class="container split"><div><p class="eyebrow">Audit checklist</p><h2>Make the result traceable.</h2><p>Before interpreting a map, record the raster sources, class mapping, coordinate reference, years, tidal influence, sea-level rise, block size, and processing engine.</p></div><div class="check-panel"><label><input type="checkbox" disabled> Inputs aligned and checked</label><label><input type="checkbox" disabled> Class roles reviewed</label><label><input type="checkbox" disabled> Scenario parameters recorded</label><label><input type="checkbox" disabled> Annual outputs exported</label></div></div></section>
-
-    <section id="manual" class="section tinted"><div class="container split"><div><p class="eyebrow">User manual</p><h2>Learn the model from the first cell to the final map.</h2><p>The illustrated Portuguese manual explains cellular automata, neighbourhoods, raster preparation, every interface field, processing engines, outputs, troubleshooting, and reproducibility.</p><a class="button secondary" href="downloads/Manual_Usuario_BR_MANGUE_Studio_1.0.0.pdf" download>Download the illustrated PDF</a><p class="small-note"><a href="MANUAL_USUARIO_BR_MANGUE_STUDIO.md" download>Read the editable text version</a></p></div><div class="pdf-slot"><span>Complete guide</span><b>BR-MANGUE Studio · Manual 1.0.0</b><small>Captures of the interface, original maps and graphs, and plain-language interpretation.</small></div></div></section>
-
-    <section id="demo" class="section"><div class="container demo-card"><div><p class="eyebrow">Demonstration run</p><h2>See one complete run before you start.</h2><p>This animation was generated directly by BR-MANGUE Studio from the Ilha de São Luís demonstration run (2025–2100; 1,083,556 cells). It is an illustrative example of the workflow, not a predictive result for the island.</p><p class="small-note">The complete figures and CSV outputs are documented in the manual and generated in the results folder after each run.</p></div><figure><img src="assets/demo/simulation-ilha-sao-luis.gif" alt="Animation of the BR-MANGUE demonstration run on Ilha de São Luís"><figcaption>Real animation generated by the Studio · illustrative demonstration.</figcaption></figure></div></section>
-  </main>
-
-  <footer class="site-footer">
-    <div class="geotam-footer">
-      <div class="container geotam-footer-inner">
-        <div class="geotam-credit">
-          <img src="assets/GEOTAM_logo.jpeg" alt="GEOTAM laboratory logo">
-          <span><strong>Developed by GEOTAM</strong><small>Laboratory of Geotechnologies and Environmental Sciences</small></span>
-        </div>
-        <div class="partner-credit">
-          <span class="partner-label">In partnership with</span>
-          <div class="partner-logos">
-            <img src="assets/LAMA_UFMA_logo.jpg" alt="LAMA-UFMA laboratory logo">
-            <img src="assets/MOceanS_INPE_logo.jpg" alt="MOceanS INPE laboratory logo">
-          </div>
-          <small>LAMA-UFMA · MOceanS/INPE</small>
-        </div>
-      </div>
-    </div>
-    <div class="container footer-wrap"><span>© 2026 BR-MANGUE Studio · Software de pesquisa</span><span><a href="index.html">Home</a> · <a href="downloads.html">Downloads</a> · <a href="articles.html">Research</a></span></div>
-  </footer>
-</body>
+<body><a href="https://oceanpep.github.io/br-mangue-studio-site/guide.html">Go to the official BR-MANGUE Studio website</a></body>
 </html>

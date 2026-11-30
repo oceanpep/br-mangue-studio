@@ -17,49 +17,11 @@ Read the [official model documentation in Portuguese](docs/MODEL_DOCUMENTATION_P
 or [English](docs/MODEL_DOCUMENTATION_EN.md) for accepted inputs, explicit
 class mapping, current transition rules and equations, outputs, and limits.
 
-Version 1.4.11 changes flood propagation when the annual sea-level increment
-is negative: water can propagate only to neighboring cells with the same
-relative elevation at the start of that annual step (within 1e-12 m).
-Lower-elevation neighbors are not inundated in that case. Positive and zero
-increments retain the lower-neighbor rule. The change applies to continuous
-and persistent-block processing and is covered by regression tests.
+The desktop application exports annual maps, GIFs and a formatted Excel
+workbook. The workbook consolidates simulation reports and uses the interface
+language selected at the start of the run. Raw CSV tables are also available.
 
-Version 1.4.10 opens maximized on Linux and makes the full class-mapping panel
-scrollable, including its instructions, mapping controls, and source-class
-table. It requires explicit class mapping for new projects. Optional CSV labels
-can add the names from any source legend to the result tables. The class-mapping
-panel makes no assumptions about the provider or meaning of numeric raster
-codes. The center tab is named **Simulation rules**.
-
-The current release also includes migration-to-flooding transitions, a startup
-citation notice, and **Help → Contact and support**. The interface follows the
-selected language.
-
-Version 1.4.4 restores the standard display palette: purple identifies
-migrated mangrove and red identifies flooded mangrove.
-
-Version 1.4.3 keeps annual state-map legends below the map, displays only
-states present in each year, and separates **Blocked area** from **Anthropized
-area** in standard class mapping. Blocked cells cannot receive mangrove
-migration and can enter a flooded state. It also reduces temporary memory
-used for map previews.
-
-Version 1.4.2 applies the Linux window icon and adds application shortcuts.
-Use **Help → Create Linux shortcuts** to add the logo to the applications
-menu and create a launcher beside the executable. The Linux download archive
-also includes a shortcut helper and bilingual instructions.
-
-Version 1.4.1 fixes overlapping class labels on displays with larger fonts
-and adds horizontal scrolling for long class names.
-
-Version 1.4.0 adds optional annual sea-level trajectories
-alongside constant-rate scenarios. See [CSV trajectory setup](docs/SEA_LEVEL_TRAJECTORIES.md)
-for the file format, interpolation, baseline and reproducibility outputs.
-
-![Annual-state simulation example for Ilha de São Luís](docs/assets/demo/simulation-ilha-sao-luis.gif)
-
-*Software demonstration with raster data from Ilha de São Luís. This run has no
-island boundary mask and is not a forecast or ecological validation.*
+See the [changelog](CHANGELOG.md) for changes by release.
 
 ## Download
 
@@ -155,12 +117,9 @@ rasters are aligned and land-cover classes are categorical.
 | `src/brmangue_lua/` | Model rules, raster processing, and command-line runner |
 | `tests/` | Automated checks for the model and raster workflow |
 | `packaging/` | Windows and Linux executable build specifications |
-| `.github/workflows/` | Continuous integration and Linux build workflow |
-| `docs/` | User guide, API, benchmark records, and reproducibility notes |
+| `.github/workflows/` | Automated tests and Windows and Linux builds |
+| `docs/` | Official bilingual documentation and input guidance |
 
-
-The documentation index at [`docs/README.md`](docs/README.md) points to the
-right guide for each task.
 
 ## Research and reproducibility
 
@@ -175,10 +134,9 @@ the archived Windows CMMA runs to 2100 used different class mappings, so their
 runtime figures are separate observations rather than a controlled comparison
 of engines.
 
-- [Benchmark and test records](docs/benchmarks/)
+- [Published performance records](https://oceanpep.github.io/br-mangue-studio-site/benchmarks.html)
 - [Reproducibility and benchmarking protocol](docs/REPRODUCIBILITY_AND_BENCHMARKING.md)
 
-- [Release and Zenodo checklist](docs/ZENODO_RELEASE.md)
 
 ## Development
 
