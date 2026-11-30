@@ -5,9 +5,9 @@ All notable changes to BR-MANGUE Studio are recorded here.
 ## 1.4.12 — 2026-11-30
 
 - Add an Excel source-class legend template, guidance and XLSX import.
-- Export a formatted results workbook alongside raw CSV files.
+- Consolidate CSV reports in a formatted workbook with labels in the selected interface language.
 - Expand plots inside their tab and improve Linux text rendering.
-- Label geographic maps in decimal degrees with a compass and geodesic scale.
+- Label geographic maps in decimal degrees without in-map cartographic overlays.
 - Separate original and migrated mangrove inundation in trajectory charts.
 - Check for newer GitHub releases at startup without blocking the interface.
 

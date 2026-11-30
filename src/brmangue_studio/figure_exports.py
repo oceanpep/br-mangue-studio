@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections import Counter
 from functools import lru_cache
 from pathlib import Path
-import math
 import textwrap
 from typing import Any
 
@@ -15,7 +14,7 @@ from matplotlib.colors import BoundaryNorm, ListedColormap
 from matplotlib.figure import Figure
 from matplotlib.patches import Patch
 from matplotlib.ticker import FixedLocator, FuncFormatter
-from pyproj import Geod, Transformer
+from pyproj import Transformer
 import rasterio
 from rasterio.enums import Resampling
 from rasterio.windows import Window
@@ -71,9 +70,8 @@ def read_state_preview(path: Path, grid: dict[str, Any], max_side: int = 1400) -
 
 
 @lru_cache(maxsize=16)
-def _map_transformers(crs: str) -> tuple[Transformer, Transformer]:
-    return (Transformer.from_crs(crs, "EPSG:4326", always_xy=True),
-            Transformer.from_crs("EPSG:4326", crs, always_xy=True))
+def _map_transformer(crs: str) -> Transformer:
+    return Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
 
 
 def _degree_formatter(values: list[float], language: str) -> FuncFormatter:
@@ -88,14 +86,13 @@ def _degree_formatter(values: list[float], language: str) -> FuncFormatter:
 
 
 def decorate_map(axis: Any, geometry: dict[str, Any], language: str) -> None:
-    """Label native map edges in degrees and draw a geodesic scale and true north."""
+    """Label native map edges in decimal degrees."""
     axis.set_xlabel(translate(geometry["xlabel"], language))
     axis.set_ylabel(translate(geometry["ylabel"], language))
     axis.tick_params(labelsize=9)
     if not geometry.get("crs"):
         return
-    forward, inverse = _map_transformers(geometry["crs"])
-    geod = Geod(ellps="WGS84")
+    forward = _map_transformer(geometry["crs"])
     x0, x1, y0, y1 = geometry["extent"]
     dx, dy = x1 - x0, y1 - y0
     xs = np.linspace(x0 + dx * .1, x1 - dx * .1, 4)
@@ -110,53 +107,6 @@ def decorate_map(axis: Any, geometry: dict[str, Any], language: str) -> None:
     lat_label = _degree_formatter(list(lats), language)
     axis.xaxis.set_major_formatter(FuncFormatter(lambda x, p: lon_label(forward.transform(x, y0)[0], p)))
     axis.yaxis.set_major_formatter(FuncFormatter(lambda y, p: lat_label(forward.transform(x0, y)[1], p)))
-
-    sx, sy = x0 + dx * .08, y0 + dy * .09
-    lon, lat = forward.transform(sx, sy)
-    limit = sx + dx * .28
-    def distance(x: float) -> float:
-        end_lon, end_lat = forward.transform(x, sy)
-        return geod.inv(lon, lat, end_lon, end_lat)[2]
-
-    maximum = distance(limit)
-    style = {"facecolor": "white", "edgecolor": "none", "alpha": .9, "pad": 1.5}
-    if math.isfinite(maximum) and maximum > 0:
-        magnitude = 10 ** math.floor(math.log10(maximum))
-        length = max(value * magnitude for value in (.5, 1, 2, 5) if value * magnitude <= maximum)
-        lo, hi = 0.0, 1.0
-        for _ in range(28):
-            mid = (lo + hi) / 2
-            if distance(sx + (limit - sx) * mid) < length:
-                lo = mid
-            else:
-                hi = mid
-        end = sx + (limit - sx) * ((lo + hi) / 2)
-        axis.plot([sx, end], [sy, sy], color="#243746", linewidth=2.8,
-                  solid_capstyle="butt", zorder=5)
-        scale = f"{length / 1000:g} km" if length >= 1000 else f"{length:g} m"
-        axis.annotate(scale, ((sx + end) / 2, sy), xytext=(0, 5),
-                      textcoords="offset points", ha="center", fontsize=8, bbox=style, zorder=6)
-
-    cx, cy = x0 + dx * .88, y0 + dy * .83
-    lon, lat = forward.transform(cx, cy)
-    tip_lon, tip_lat, _ = geod.fwd(lon, lat, 0, 100)
-    nx, ny = inverse.transform(tip_lon, tip_lat)
-    axis.apply_aspect()
-    transform = axis.transData
-    center = transform.transform((cx, cy))
-    north = transform.transform((nx, ny)) - center
-    if not np.all(np.isfinite(north)) or np.linalg.norm(north) == 0:
-        return
-    north /= np.linalg.norm(north)
-    east = np.array([north[1], -north[0]])
-    for letter, direction, radius in (
-        ("N", north, 13), ("S", -north, 9),
-        ("L" if language == "pt-BR" else "E", east, 9), ("O" if language == "pt-BR" else "W", -east, 9)
-    ):
-        axis.annotate("", (cx, cy), xytext=tuple(direction * radius), textcoords="offset points",
-                      arrowprops={"arrowstyle": "<|-", "color": "#243746", "lw": 1}, zorder=6)
-        axis.annotate(letter, (cx, cy), xytext=tuple(direction * (radius + 6)), textcoords="offset points",
-                      ha="center", va="center", fontsize=7, bbox=style, zorder=7)
 
 
 @lru_cache(maxsize=128)
